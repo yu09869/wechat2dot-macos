@@ -1,0 +1,33 @@
+--- a/wechat_dot_bridge/net_transport.py
++++ b/wechat_dot_bridge/net_transport.py
+@@ -244,6 +244,7 @@
+ class _DeadlineStream(httpcore.NetworkStream):
+     def __init__(self, sock, backend):
+         self.sock, self.backend = sock, backend
++        self._callback_header = None
+
+     def read(self, max_bytes, timeout=None):
+         self.backend.phase = "response_read" if self.backend.request_written else "request_write"
+@@ -253,6 +254,22 @@
+     def write(self, buffer, timeout=None):
+         self.backend.phase = "request_write"
+         self.sock.settimeout(self.backend.remaining(timeout))
++        # Some loopback proxy setups intermittently drop a POST
++        # split across TLS writes. HTTPCore 1.0.9 sends the fixed bytes body
++        # in one Data event. Keep its HTTP framing, TLS and deadline intact.
++        if self._callback_header is not None:
++            header, length = self._callback_header
++            self._callback_header = None
++            if len(buffer) != length:
++                raise NetworkFailure("network", phase="request_write")
++            buffer = header + buffer
++        elif (isinstance(self.sock, ssl.SSLSocket) and self.backend.proxy_port is not None
++              and self.backend.hostname == "connectors.api.openai.com"
++              and buffer.startswith(b"POST ") and buffer.endswith(b"\r\n\r\n")):
++            size = re.search(rb"(?i)\r\ncontent-length: ([1-9][0-9]{0,5})\r\n", buffer)
++            if size and int(size[1]) <= 16384:
++                self._callback_header = (bytes(buffer), int(size[1]))
++                return
+         self.sock.sendall(buffer)
+
+     def close(self):

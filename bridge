@@ -1,0 +1,10 @@
+#!/bin/zsh -f
+set -eu
+umask 077
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+base="$HOME/.local/share/wechat2dot"
+if (( EUID == 0 )) || [[ -L "$base" || ! -f "$base/.macos-bridge-v1" || ! -x "$base/app/.venv/bin/python" ]]; then
+  echo "请用普通用户运行，先阅读 README 并执行 ./install.sh。不会接管已有的其他安装。" >&2
+  exit 2
+fi
+exec "$base/app/.venv/bin/python" -I -B "${0:A:h}/scripts/manage.py" "$@"
